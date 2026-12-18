@@ -16,7 +16,8 @@ internal static class InputSender
     static INPUT Key(ushort vk, bool up, bool extended = false) => new()
     {
         type = INPUT_KEYBOARD,
-        U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0), dwExtraInfo = Magic } },
+        // Skan-kod ham kerak: Qt (Telegram) kabi dasturlar Ctrl+C/Ctrl+V ni faqat skan-kod bilan taniydi.
+        U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, wScan = (ushort)MapVirtualKey(vk, 0 /*MAPVK_VK_TO_VSC*/), dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0), dwExtraInfo = Magic } },
     };
 
     static INPUT Unicode(char c, bool up) => new()

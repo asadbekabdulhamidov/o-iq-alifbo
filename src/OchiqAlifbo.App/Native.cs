@@ -87,6 +87,7 @@ internal static class Native
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 
     public const int IDC_IBEAM = 32513;
+    [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint mapType);
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);

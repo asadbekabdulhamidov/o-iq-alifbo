@@ -109,8 +109,23 @@ internal sealed class MainForm : Form
 
     async Task ConvertFromPopupAsync(Script target)
     {
-        try { await SelectionConverter.ConvertSelectionAsync(target, _s.ToOptions(), selectWordIfEmpty: false); }
+        try
+        {
+            var r = await SelectionConverter.ConvertSelectionAsync(target, _s.ToOptions(), selectWordIfEmpty: false, checkPasted: true);
+            if (r == SelectionConverter.Result.CopiedOnly)
+                _popup.ShowNote("Nusxalandi — Ctrl+V bilan qo'ying:  " + Preview(SelectionConverter.LastConverted));
+            else if (r == SelectionConverter.Result.Unchanged)
+                _popup.ShowNote("Matn allaqachon shu alifboda.");
+            else if (r == SelectionConverter.Result.Nothing)
+                _popup.ShowNote("Belgilangan matnni olib bo'lmadi.");
+        }
         catch (Exception ex) { _status.Text = "Xato: " + ex.Message; }
+    }
+
+    static string Preview(string s)
+    {
+        s = string.Join(" ", s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return s.Length > 40 ? s[..40] + "…" : s;
     }
 
     void BuildUi()

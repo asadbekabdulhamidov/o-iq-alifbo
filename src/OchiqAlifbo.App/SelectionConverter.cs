@@ -6,26 +6,31 @@ namespace OchiqAlifbo.App;
 /// <summary>Belgilangan matnni (yoki kursordan oldingi so'zni) almashtiradi. Format (Word) saqlanadi.</summary>
 internal static class SelectionConverter
 {
-    public static async Task ConvertSelectionAsync(Script target, ConvertOptions options, bool selectWordIfEmpty = true)
+    public enum Result { Nothing, Unchanged, Replaced, CopiedOnly }
+
+    /// <param name="checkPasted">true bo'lsa, almashtirish bo'lmaganini (masalan, faqat o'qiladigan matn) tekshiradi:
+    /// unda o'girilgan matn buferda qoladi va <see cref="Result.CopiedOnly"/> qaytadi.</param>
+    public static async Task<Result> ConvertSelectionAsync(Script target, ConvertOptions options, bool selectWordIfEmpty = true, bool checkPasted = false)
     {
         // Hotkey'ni bosgan tugmalar qo'yib yuborilishini kutamiz.
         for (int i = 0; i < 30 && InputSender.AnyModifierDown(); i++) await Task.Delay(20);
         InputSender.ReleaseModifiers();
 
         var backup = Snapshot();
+        bool keepConverted = false;
         try
         {
             if (!await CopyAsync())
             {
-                if (!selectWordIfEmpty) return;
+                if (!selectWordIfEmpty) return Result.Nothing;
                 // Belgilangan matn yo'q: kursordan oldingi so'zni belgilaymiz.
                 InputSender.Combo((ushort)InputSender.VK_CONTROL, (ushort)InputSender.VK_SHIFT, (ushort)InputSender.VK_LEFT);
                 await Task.Delay(40);
-                if (!await CopyAsync()) return;
+                if (!await CopyAsync()) return Result.Nothing;
             }
 
             var data = Clipboard.GetDataObject();
-            if (data == null) return;
+            if (data == null) return Result.Nothing;
             var outData = new DataObject();
             bool changed = false;
 
@@ -45,22 +50,39 @@ internal static class SelectionConverter
             var ct = Converter.Convert(text, target, options);
             outData.SetData(DataFormats.UnicodeText, ct.Text);
             changed |= ct.Changed;
-            if (!changed) return;
+            if (!changed) return text.Length == 0 ? Result.Nothing : Result.Unchanged;
 
             Clipboard.SetDataObject(outData, true, 5, 50);
             await Task.Delay(30);
             InputSender.Combo((ushort)InputSender.VK_CONTROL, (ushort)'V');
             await Task.Delay(250); // dastur buferni o'qib olguncha
+
+            if (checkPasted && text.Trim().Length > 0)
+            {
+                // Qo'yilgan bo'lsa, belgilash yo'qoladi va Ctrl+C hech narsa nusxalamaydi.
+                // Asl matn hamon belgilangan bo'lsa — maydon faqat o'qish uchun (chatdagi xabar, sayt matni).
+                if (await CopyAsync(300) && Clipboard.GetText() is { } again && again.Trim() == text.Trim())
+                {
+                    Clipboard.SetDataObject(outData, true, 5, 50);
+                    keepConverted = true;
+                    LastConverted = ct.Text;
+                    return Result.CopiedOnly;
+                }
+            }
+            return Result.Replaced;
         }
-        catch { /* bufer band bo'lsa — jim */ }
-        finally { Restore(backup); }
+        catch { return Result.Nothing; /* bufer band bo'lsa — jim */ }
+        finally { if (!keepConverted) Restore(backup); }
     }
 
-    static async Task<bool> CopyAsync()
+    /// <summary>Oxirgi "faqat nusxalangan" natija (xabarda ko'rsatish uchun).</summary>
+    public static string LastConverted { get; private set; } = "";
+
+    static async Task<bool> CopyAsync(int timeoutMs = 500)
     {
         uint before = GetClipboardSequenceNumber();
         InputSender.Combo((ushort)InputSender.VK_CONTROL, (ushort)'C');
-        for (int i = 0; i < 25; i++)
+        for (int i = 0; i < timeoutMs / 20; i++)
         {
             await Task.Delay(20);
             if (GetClipboardSequenceNumber() != before) return true;

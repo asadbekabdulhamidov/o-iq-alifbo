@@ -136,6 +136,8 @@ internal sealed class SelectionPopup : Form
     Script _current;
     IntPtr _owner;
     long _shownAt;
+    string? _note;
+    int _hideAfterMs = AutoHideMs;
 
     /// <summary>Foydalanuvchi alifboni tanladi.</summary>
     public event Action<Script>? Picked;
@@ -178,6 +180,8 @@ internal sealed class SelectionPopup : Form
     {
         _owner = owner;
         _current = current;
+        _note = null;
+        _hideAfterMs = AutoHideMs;
         _hover = _pressed = -1;
         DoLayout(DpiScaleAt(p));
 
@@ -189,6 +193,25 @@ internal sealed class SelectionPopup : Form
         y = Math.Clamp(y, wa.Top + 2, Math.Max(wa.Top + 2, wa.Bottom - Height - 2));
         Location = new Point(x, y);
 
+        _shownAt = Environment.TickCount64;
+        if (!Visible) Show();
+        SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        Invalidate();
+        _tick.Start();
+    }
+
+    /// <summary>Panel o'rnida qisqa xabar ko'rsatadi (masalan, "Nusxalandi").</summary>
+    public void ShowNote(string text)
+    {
+        _note = text;
+        _hover = _pressed = -1;
+        Cursor = Cursors.Default;
+        var anchor = Location;
+        int w = TextRenderer.MeasureText(text, _font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + S(28);
+        var wa = Screen.FromPoint(anchor).WorkingArea;
+        int x = Math.Clamp(anchor.X, wa.Left + 2, Math.Max(wa.Left + 2, wa.Right - w - 2));
+        Bounds = new Rectangle(x, anchor.Y, w, S(28) + S(5) * 2);
+        _hideAfterMs = 3500;
         _shownAt = Environment.TickCount64;
         if (!Visible) Show();
         SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -208,7 +231,7 @@ internal sealed class SelectionPopup : Form
         if (GetForegroundWindow() != _owner) { HideNow(); return; }
         bool hovered = Bounds.Contains(Cursor.Position);
         if (hovered) _shownAt = Environment.TickCount64;
-        else if (Environment.TickCount64 - _shownAt > AutoHideMs) HideNow();
+        else if (Environment.TickCount64 - _shownAt > _hideAfterMs) HideNow();
     }
 
     int S(int v) => (int)Math.Round(v * _scale);
@@ -247,6 +270,7 @@ internal sealed class SelectionPopup : Form
 
     int HitTest(Point p)
     {
+        if (_note != null) return -1;
         for (int i = 0; i < _rects.Length; i++) if (_rects[i].Contains(p)) return i;
         return -1;
     }
@@ -288,6 +312,13 @@ internal sealed class SelectionPopup : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Color.White);
         using (var pen = new Pen(Border, 1)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+
+        if (_note != null)
+        {
+            TextRenderer.DrawText(g, _note, _font, ClientRectangle, Color.FromArgb(30, 27, 75),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            return;
+        }
 
         for (int i = 0; i < Items.Length; i++)
         {
