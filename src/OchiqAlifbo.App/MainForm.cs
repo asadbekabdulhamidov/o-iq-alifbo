@@ -9,26 +9,41 @@ internal sealed class MainForm : Form
     readonly Settings _s;
     readonly KeyboardWatcher _watcher;
     readonly NotifyIcon _tray = new();
-    readonly CheckBox _enabled = new() { Text = "Yozganda avtomatik almashtirish", AutoSize = true };
-    readonly ComboBox _target = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
-    readonly TextBox _input = new() { Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 11) };
-    readonly TextBox _output = new() { Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 11), ReadOnly = true };
-    readonly CheckBox _startup = new() { Text = "Windows bilan birga ishga tushsin", AutoSize = true };
-    readonly CheckBox _selButtons = new() { Text = "Matn belgilanganda yonida tugmalar chiqsin (Yangi alifbo · Lotin · Kirill)", AutoSize = true };
     readonly SelectionPopup _popup = new();
     SelectionWatcher? _selWatcher;
+    bool _quit, _loading = true, _learnBalloonShown;
+    string _hotkeyName = "Ctrl+Shift+Y";
+
+    // ---- Holat (model) ----
+    // _enabled va _target ko'rinmaydi: ularni katta tugma va alifbo kartalari boshqaradi (trey menyusi ham).
+    readonly CheckBox _enabled = new();
+    readonly ComboBox _target = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+
+    // ---- Asosiy oyna ----
+    readonly StatusPill _pill = new();
+    readonly RoundButton _power = new() { Primary = true };
+    readonly ChoiceButton[] _choices = new ChoiceButton[3];
+    readonly Switch _typing = new() { Text = "Yozganda avtomatik o'girish" };
+    readonly Switch _selButtons = new() { Text = "Matn belgilanganda tugmalar chiqsin" };
+    readonly Switch _startup = new() { Text = "Windows bilan birga ishga tushsin" };
+    readonly Step _step3 = new() { Number = 3, Title = "Alifboni tanlang" };
+    readonly Label _status = new() { AutoSize = false, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
+
+    // ---- Qo'shimcha oynalar (bir marta yaratiladi, yopilsa yashiriladi) ----
+    Form? _moreForm, _converterForm;
     readonly CheckBox _keepTutuq = new() { Text = "ö dan keyingi tutuqni saqlash (möʼtabar)", AutoSize = true };
     readonly CheckBox _hashtags = new() { Text = "#heshteglarni ham o'girish", AutoSize = true };
-    readonly TextBox _excluded = new() { Multiline = true, Height = 70, Dock = DockStyle.Top, ScrollBars = ScrollBars.Vertical };
-    readonly TextBox _ignoredWords = new() { Multiline = true, Height = 90, Width = 420, ScrollBars = ScrollBars.Vertical };
-    readonly Label _status = new() { AutoSize = true, ForeColor = Color.DimGray };
-    bool _quit, _loading = true;
+    readonly TextBox _excluded = new() { Multiline = true, ScrollBars = ScrollBars.Vertical };
+    readonly TextBox _ignoredWords = new() { Multiline = true, ScrollBars = ScrollBars.Vertical };
+    readonly TextBox _addWord = new() { PlaceholderText = "masalan: shop" };
+    readonly TextBox _input = new() { Multiline = true, ScrollBars = ScrollBars.Vertical, Font = Theme.F(11) };
+    readonly TextBox _output = new() { Multiline = true, ScrollBars = ScrollBars.Vertical, Font = Theme.F(11), ReadOnly = true, BackColor = Color.White };
 
-    static readonly (string Name, Script Value)[] Targets =
+    static readonly (string Title, string Sample, Script Value)[] Targets =
     {
-        ("Yangi alifbo (ö, ğ, ş, ç)", Script.NewLatin),
-        ("Eski lotin (oʻ, gʻ, sh, ch)", Script.OldLatin),
-        ("Kirill", Script.Cyrillic),
+        ("Yangi alifbo", "ö, ğ, ş, ç — şahar", Script.NewLatin),
+        ("Lotin", "oʻ, gʻ, sh, ch — shahar", Script.OldLatin),
+        ("Kirill", "ў, ғ, ш, ч — шаҳар", Script.Cyrillic),
     };
 
     public MainForm(Settings s, bool startInTray)
@@ -78,21 +93,19 @@ internal sealed class MainForm : Form
         {
             if (RegisterHotKey(Handle, HotkeyId, mods | MOD_NOREPEAT, key))
             {
-                if (name != hotkeys[0].Name) _status.Text = $"Ctrl+Shift+Y band edi — belgilangan matnni o'girish: {name}";
                 SetHotkeyName(name);
                 return;
             }
         }
-        _status.Text = "Ctrl+Shift+Y boshqa dastur tomonidan band. Trey menyusidagi “Belgilangan matnni o'girish” dan foydalaning.";
-        SetHotkeyName("trey menyusi → “Belgilangan matnni o'girish”");
+        SetHotkeyName("");
     }
 
     void SetHotkeyName(string name)
     {
         _hotkeyName = name;
-        _hint.Text = "Istalgan dasturda yozing: so'z tugashi bilan (probel yoki tinish belgisi) almashadi. Almashgandan keyin darhol Backspace bossangiz — asl holiga qaytadi (ikki marta qaytarilgan so'z eslab qolinadi). " +
-                     $"Belgilangan matnni o'girish: {name}. Yozganingiz hech qayerga yuborilmaydi va saqlanmaydi.";
-        UpdateFeaturesText();
+        _step3.Body = "Yangi alifbo, Lotin yoki Kirillni bosing — matn o'rniga yoziladi." +
+                      (name.Length > 0 ? $" Tezkor tugma: {name}." : "");
+        _step3.Invalidate();
     }
 
     protected override void WndProc(ref Message m)
@@ -128,142 +141,204 @@ internal sealed class MainForm : Form
         return s.Length > 40 ? s[..40] + "…" : s;
     }
 
+    // ================= Asosiy oyna =================
+
     void BuildUi()
     {
-        ClientSize = new Size(780, 640);
-        MinimumSize = new Size(620, 480);
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = Theme.F(10f);
+        BackColor = Theme.Back;
+        ForeColor = Theme.Text;
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
+        ClientSize = new Size(820, 612);
 
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(10, 10, 10, 0), WrapContents = true };
-        top.Controls.Add(_enabled);
-        top.Controls.Add(new Label { Text = "O'girish:", AutoSize = true, Margin = new Padding(20, 4, 4, 0) });
-        foreach (var t in Targets) _target.Items.Add(t.Name);
-        top.Controls.Add(_target);
+        // --- Sarlavha ---
+        var logo = new Label
+        {
+            Text = "Ö", Font = Theme.F(20f, FontStyle.Bold), ForeColor = Color.White, BackColor = Theme.Accent,
+            TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(24, 22, 52, 52),
+        };
+        var title = new Label { Text = "Ochiq Alifbo", Font = Theme.F(19f, FontStyle.Bold), AutoSize = true, Location = new Point(88, 16) };
+        var subtitle = new Label
+        {
+            Text = "Kirill · Lotin · Yangi alifbo — bepul va ochiq kodli", ForeColor = Theme.Muted, AutoSize = true, Location = new Point(91, 54),
+        };
+        _pill.Bounds = new Rectangle(510, 30, 140, 36);
+        _power.Bounds = new Rectangle(662, 26, 134, 44);
+        _power.Click += (_, _) => _enabled.Checked = !_enabled.Checked;
 
-        var hint = _hint;
+        // --- Alifbo tanlash ---
+        var cardTarget = new Card { Bounds = new Rectangle(24, 92, 772, 150) };
+        cardTarget.Controls.Add(CardTitle("Qaysi alifboda yozasiz?", 22, 16));
+        cardTarget.Controls.Add(CardHint("Yozgan so'zlaringiz shu alifboga o'tadi.", 22, 44));
+        for (int i = 0; i < Targets.Length; i++)
+        {
+            int idx = i;
+            var b = new ChoiceButton
+            {
+                Title = Targets[i].Title, Sample = Targets[i].Sample,
+                Bounds = new Rectangle(22 + i * 246, 74, 234, 58),
+            };
+            b.Click += (_, _) => _target.SelectedIndex = idx;
+            _choices[i] = b;
+            cardTarget.Controls.Add(b);
+        }
 
-        var tabs = new TabControl { Dock = DockStyle.Fill };
-        var tabAbout = BuildAboutTab();
-        var tabConv = new TabPage("O'girgich");
-        var tabSet = new TabPage("Sozlamalar");
+        // --- Qanday ishlatiladi ---
+        var cardHow = new Card { Bounds = new Rectangle(24, 258, 440, 284) };
+        cardHow.Controls.Add(CardTitle("Qanday ishlatiladi?", 22, 16));
+        var step1 = new Step { Number = 1, Title = "Odatdagidek yozing", Body = "So'z tugashi bilan o'zi almashadi. Xato bo'lsa — darhol Backspace.", Bounds = new Rectangle(22, 54, 400, 70) };
+        var step2 = new Step { Number = 2, Title = "Matnni belgilang", Body = "Sichqoncha bilan belgilang yoki so'zni ikki marta bosing — yonida tugmalar chiqadi.", Bounds = new Rectangle(22, 128, 400, 70) };
+        _step3.Bounds = new Rectangle(22, 202, 400, 72);
+        SetHotkeyName(_hotkeyName);
+        cardHow.Controls.AddRange(new Control[] { step1, step2, _step3 });
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
-        split.Panel1.Controls.Add(_input);
-        split.Panel2.Controls.Add(_output);
-        var btns = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(4) };
-        var bConvert = new Button { Text = "O'girish", AutoSize = true };
-        var bCopy = new Button { Text = "Natijani nusxalash", AutoSize = true };
-        var bSwap = new Button { Text = "Natijani yuqoriga olish", AutoSize = true };
-        bConvert.Click += (_, _) => DoConvert();
-        bCopy.Click += (_, _) => { if (_output.Text.Length > 0) Clipboard.SetText(_output.Text); };
-        bSwap.Click += (_, _) => { _input.Text = _output.Text; _output.Clear(); };
-        btns.Controls.AddRange(new Control[] { bConvert, bCopy, bSwap });
-        _input.TextChanged += (_, _) => DoConvert();
-        tabConv.Controls.Add(split);
-        tabConv.Controls.Add(btns);
+        // --- Sozlamalar ---
+        var cardSet = new Card { Bounds = new Rectangle(480, 258, 316, 284) };
+        cardSet.Controls.Add(CardTitle("Sozlamalar", 22, 16));
+        _typing.Bounds = new Rectangle(22, 58, 276, 44);
+        _selButtons.Bounds = new Rectangle(22, 112, 276, 44);
+        _startup.Bounds = new Rectangle(22, 166, 276, 44);
+        var more = new LinkLabel
+        {
+            Text = "Qo'shimcha sozlamalar  ›", AutoSize = true, Location = new Point(20, 232), LinkColor = Theme.Accent,
+            ActiveLinkColor = Theme.AccentDark, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.Semi(10f),
+        };
+        more.Click += (_, _) => ShowMoreSettings();
+        cardSet.Controls.AddRange(new Control[] { _typing, _selButtons, _startup, more });
 
-        var setFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12), AutoScroll = true };
-        setFlow.Controls.Add(_selButtons);
-        setFlow.Controls.Add(_startup);
-        setFlow.Controls.Add(_keepTutuq);
-        setFlow.Controls.Add(_hashtags);
-        setFlow.Controls.Add(new Label { Text = "\nBu dasturlarda yozganda almashtirish o'chiq (har qatorga bittasi, masalan code.exe):", AutoSize = true });
-        _excluded.Dock = DockStyle.None; _excluded.Width = 420;
-        setFlow.Controls.Add(_excluded);
-        setFlow.Controls.Add(new Label { Text = "\nHech qachon o'girilmaydigan so'zlar (har qatorga bittasi). Almashgandan keyin bir so'zni ikki marta Backspace bilan qaytarsangiz, u shu yerga o'zi qo'shiladi:", AutoSize = true });
-        setFlow.Controls.Add(_ignoredWords);
-        var bReport2 = new Button { Text = "Xato haqida xabar berish", AutoSize = true, Margin = new Padding(3, 10, 3, 3) };
-        bReport2.Click += (_, _) => CopyReport();
-        setFlow.Controls.Add(bReport2);
-        var about = new LinkLabel { Text = "\nOchiq Alifbo — ochiq kodli, obunasiz va to'lovsiz. MIT litsenziyasi.", AutoSize = true };
-        setFlow.Controls.Add(about);
-        tabSet.Controls.Add(setFlow);
+        // --- Pastki qator ---
+        var bConverter = new RoundButton { Text = "Matnni o'girish oynasi", Bounds = new Rectangle(24, 556, 200, 40) };
+        bConverter.Click += (_, _) => ShowConverter();
+        var bReport = new RoundButton { Text = "Xato haqida xabar", Bounds = new Rectangle(234, 556, 160, 40) };
+        bReport.Click += (_, _) => CopyReport();
+        _status.Bounds = new Rectangle(408, 556, 388, 40);
+        _status.Text = "Yozganingiz hech qayerga yuborilmaydi. Internet kerak emas.";
 
-        tabs.TabPages.Add(tabAbout);
-        tabs.TabPages.Add(tabConv);
-        tabs.TabPages.Add(tabSet);
+        Controls.AddRange(new Control[] { logo, title, subtitle, _pill, _power, cardTarget, cardHow, cardSet, bConverter, bReport, _status });
 
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 28, Padding = new Padding(10, 4, 10, 0) };
-        bottom.Controls.Add(_status);
-
-        Controls.Add(tabs);
-        Controls.Add(hint);
-        Controls.Add(top);
-        Controls.Add(bottom);
-
-        _enabled.CheckedChanged += (_, _) => Apply();
-        _target.SelectedIndexChanged += (_, _) => { Apply(); DoConvert(); };
-        _startup.CheckedChanged += (_, _) => Apply();
+        foreach (var t in Targets) _target.Items.Add(t.Title);
+        _enabled.CheckedChanged += (_, _) => { Apply(); UpdatePower(); };
+        _target.SelectedIndexChanged += (_, _) => { Apply(); UpdateChoices(); DoConvert(); };
+        _typing.CheckedChanged += (_, _) => Apply();
         _selButtons.CheckedChanged += (_, _) => { Apply(); if (!_selButtons.Checked) _popup.HideNow(); };
+        _startup.CheckedChanged += (_, _) => Apply();
         _keepTutuq.CheckedChanged += (_, _) => { Apply(); DoConvert(); };
         _hashtags.CheckedChanged += (_, _) => { Apply(); DoConvert(); };
         _excluded.Leave += (_, _) => Apply();
         _ignoredWords.Leave += (_, _) => { Apply(); DoConvert(); };
+        _input.TextChanged += (_, _) => DoConvert();
         FormClosing += OnClosing;
-        Shown += (_, _) => { _features.Select(0, 0); _features.ScrollToCaret(); };
+        ResumeLayout(false);
     }
 
-    // ---- "Imkoniyatlar" sahifasi ----
+    static Label CardTitle(string text, int x, int y) =>
+        new() { Text = text, Font = Theme.Semi(12.5f), AutoSize = true, Location = new Point(x, y), BackColor = Theme.Card };
 
-    readonly RichTextBox _features = new() { Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = SystemColors.Window, Font = new Font("Segoe UI", 10.5f), DetectUrls = false };
-    readonly Label _hint = new()
+    static Label CardHint(string text, int x, int y) =>
+        new() { Text = text, ForeColor = Theme.Muted, AutoSize = true, Location = new Point(x, y), BackColor = Theme.Card };
+
+    void UpdatePower()
     {
-        Dock = DockStyle.Top, AutoSize = false, Height = 66, Padding = new Padding(12, 6, 12, 0), ForeColor = Color.DimGray,
-        Text = "Istalgan dasturda yozing: so'z tugashi bilan (probel yoki tinish belgisi) almashadi. Almashgandan keyin darhol Backspace bossangiz — asl holiga qaytadi (ikki marta qaytarilgan so'z eslab qolinadi).",
+        _pill.On = _enabled.Checked;
+        _power.Text = _enabled.Checked ? "O'chirish" : "Yoqish";
+        _power.Primary = !_enabled.Checked;
+        _power.Invalidate();
+    }
+
+    void UpdateChoices()
+    {
+        for (int i = 0; i < _choices.Length; i++) _choices[i].Selected = i == _target.SelectedIndex;
+    }
+
+    // ================= Qo'shimcha sozlamalar =================
+
+    static Form Dialog(string title, Size size) => new()
+    {
+        Text = title, AutoScaleDimensions = new SizeF(96F, 96F), AutoScaleMode = AutoScaleMode.Dpi, Font = Theme.F(10f),
+        BackColor = Theme.Back, ForeColor = Theme.Text, ClientSize = size, StartPosition = FormStartPosition.CenterParent,
+        FormBorderStyle = FormBorderStyle.FixedSingle, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
     };
-    bool _learnBalloonShown;
-    readonly TextBox _addWord = new() { Width = 200, PlaceholderText = "masalan: shop" };
-    string _hotkeyName = "Ctrl+Shift+Y";
 
-    TabPage BuildAboutTab()
+    static void HideOnClose(Form f) => f.FormClosing += (_, e) =>
     {
-        var tab = new TabPage("Imkoniyatlar");
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(6), WrapContents = true };
-        var bAdd = new Button { Text = "O'girilmasin", AutoSize = true };
-        var bReport = new Button { Text = "Xato haqida xabar berish", AutoSize = true };
-        bAdd.Click += (_, _) => AddIgnoredWordFromBox();
-        _addWord.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddIgnoredWordFromBox(); } };
-        bReport.Click += (_, _) => CopyReport();
-        bar.Controls.Add(new Label { Text = "Noto'g'ri o'giriladigan so'z:", AutoSize = true, Margin = new Padding(3, 8, 3, 0) });
-        bar.Controls.Add(_addWord);
-        bar.Controls.Add(bAdd);
-        bar.Controls.Add(new Label { Width = 20 });
-        bar.Controls.Add(bReport);
-        tab.Controls.Add(_features);
-        tab.Controls.Add(bar);
-        UpdateFeaturesText();
-        return tab;
+        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; f.Hide(); }
+    };
+
+    void ShowMoreSettings()
+    {
+        if (_moreForm == null)
+        {
+            var f = Dialog("Qo'shimcha sozlamalar", new Size(560, 560));
+            f.SuspendLayout();
+            var card = new Card { Bounds = new Rectangle(20, 20, 520, 520) };
+            _keepTutuq.Location = new Point(22, 20); _keepTutuq.BackColor = Theme.Card;
+            _hashtags.Location = new Point(22, 50); _hashtags.BackColor = Theme.Card;
+
+            var l1 = new Label { Text = "Bu dasturlarda ishlamaydi (har qatorga bittasi, masalan code.exe):", AutoSize = true, Location = new Point(22, 96), BackColor = Theme.Card };
+            _excluded.Bounds = new Rectangle(22, 122, 476, 110);
+
+            var l2 = new Label { Text = "Hech qachon o'girilmaydigan so'zlar (har qatorga bittasi):", AutoSize = true, Location = new Point(22, 252), BackColor = Theme.Card };
+            var l3 = new Label
+            {
+                Text = "Almashgan so'zni ikki marta Backspace bilan qaytarsangiz, u bu yerga o'zi qo'shiladi.",
+                ForeColor = Theme.Muted, AutoSize = false, Bounds = new Rectangle(22, 274, 476, 22), BackColor = Theme.Card,
+            };
+            _ignoredWords.Bounds = new Rectangle(22, 300, 476, 120);
+            _addWord.Bounds = new Rectangle(22, 436, 250, 30);
+            var bAdd = new RoundButton { Text = "O'girilmasin", Bounds = new Rectangle(282, 432, 130, 36) };
+            bAdd.Click += (_, _) => AddIgnoredWordFromBox();
+            _addWord.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddIgnoredWordFromBox(); } };
+            var bOk = new RoundButton { Text = "Tayyor", Primary = true, Bounds = new Rectangle(378, 470, 120, 38) };
+            bOk.Click += (_, _) => { Apply(); f.Hide(); };
+
+            card.Controls.AddRange(new Control[] { _keepTutuq, _hashtags, l1, _excluded, l2, l3, _ignoredWords, _addWord, bAdd, bOk });
+            f.Controls.Add(card);
+            f.ResumeLayout(false);
+            HideOnClose(f);
+            f.VisibleChanged += (_, _) => { if (!f.Visible) Apply(); };
+            _moreForm = f;
+        }
+        _moreForm.ShowDialog(this);
     }
 
-    void UpdateFeaturesText()
+    void ShowConverter()
     {
-        _features.Text =
-            "Ochiq Alifbo nima qila oladi?\n\n" +
-            "•  Istalgan dasturda yozganda avtomatik o'giradi — Telegram, brauzer (Google qidiruvi), Word, Claude va boshqalar. So'z tugashi bilan (probel, tinish belgisi, Enter) yangi alifboga o'tadi: shahar → şahar, o'zbek → özbek.\n" +
-            "•  Xato almashsa — darhol Backspace bosing: so'z asliga qaytadi. Bir so'zni ikki marta shunday qaytarsangiz, dastur uni eslab qoladi va keyin hech qachon o'girmaydi (bir martalik Backspace — oddiy xato tuzatish deb hisoblanadi).\n" +
-            $"•  Belgilangan matnni o'girish: {_hotkeyName} (hech narsa belgilanmagan bo'lsa — kursordan oldingi so'z). Word/HTML formatlari saqlanadi.\n" +
-            "•  Istalgan dasturda matnni sichqoncha bilan belgilang (yoki so'zni ikki marta bosing) — yonida “Yangi alifbo · Lotin · Kirill” tugmalari chiqadi. Birini bossangiz, belgilangan matn o'sha alifboga o'girilib, o'rniga yoziladi. O'chirish: Sozlamalar.\n" +
-            "•  Uch yo'nalish: yangi lotin (ö, ğ, ş, ç), eski lotin (oʻ, gʻ, sh, ch) va kirill.\n" +
-            "•  Inglizcha so'z va gaplarga tegmaydi: shop, shopping, check, chat…\n" +
-            "•  Havola, e-pochta, @username, #teg, `kod`, iPhone kabi so'zlar o'zgarmaydi. Ruscha matnga tegmaydi.\n" +
-            "•  Parol maydonlarida va istisno dasturlarda (Bloknot, VS Code, terminal…) ishlamaydi.\n" +
-            "•  Yozganingiz hech qayerga yuborilmaydi va saqlanmaydi. Internet kerak emas. Obunasiz va to'lovsiz, ochiq kodli (MIT).\n\n" +
-            "Qanday ishlatiladi?\n\n" +
-            "Dasturni bir marta oching — u soat yonidagi treyda turadi. Oynani yopsangiz ham ishlayveradi. Odatdagidek yozavering. " +
-            "O'chirish/yoqish va chiqish — trey belgisida o'ng tugma. Kompyuter yonganda o'zi ishga tushishi uchun: Sozlamalar → \"Windows bilan birga ishga tushsin\".\n\n" +
-            "Xato topdingizmi? Noto'g'ri o'giriladigan so'zni pastdagi maydonga yozib \"O'girilmasin\" bosing. " +
-            "Dasturchiga xabar berish uchun \"Xato haqida xabar berish\" ni bosing — matn nusxalanadi, uni Telegram'da yuborasiz.";
-        _features.SelectAll();
-        _features.SelectionIndent = 8;
-        foreach (var h in new[] { "Ochiq Alifbo nima qila oladi?", "Qanday ishlatiladi?" })
+        if (_converterForm == null)
         {
-            int i = _features.Text.IndexOf(h, StringComparison.Ordinal);
-            if (i < 0) continue;
-            _features.Select(i, h.Length);
-            _features.SelectionFont = new Font(_features.Font.FontFamily, 12f, FontStyle.Bold);
+            var f = Dialog("Matnni o'girish", new Size(640, 520));
+            f.FormBorderStyle = FormBorderStyle.Sizable;
+            f.MinimumSize = new Size(480, 400);
+            f.MaximizeBox = true;
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 5 };
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _input.Dock = DockStyle.Fill;
+            _output.Dock = DockStyle.Fill;
+            layout.Controls.Add(new Label { Text = "Matnni shu yerga yozing yoki qo'ying:", AutoSize = true, Margin = new Padding(0, 0, 0, 6) });
+            layout.Controls.Add(_input);
+            layout.Controls.Add(new Label { Text = "Natija (yuqorida tanlangan alifboda):", AutoSize = true, Margin = new Padding(0, 12, 0, 6) });
+            layout.Controls.Add(_output);
+            var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 12, 0, 0) };
+            var bCopy = new RoundButton { Text = "Natijani nusxalash", Primary = true, Size = new Size(170, 38) };
+            bCopy.Click += (_, _) => { if (_output.Text.Length > 0) Clipboard.SetText(_output.Text); };
+            var bClear = new RoundButton { Text = "Tozalash", Size = new Size(110, 38), Margin = new Padding(10, 3, 3, 3) };
+            bClear.Click += (_, _) => { _input.Clear(); _output.Clear(); };
+            bar.Controls.AddRange(new Control[] { bCopy, bClear });
+            layout.Controls.Add(bar);
+            f.Controls.Add(layout);
+            HideOnClose(f);
+            _converterForm = f;
         }
-        _features.Select(0, 0);
-        _features.ScrollToCaret();
+        if (!_converterForm.Visible) _converterForm.Show(this);
+        _converterForm.Activate();
     }
 
     void AddIgnoredWordFromBox()
@@ -299,6 +374,8 @@ internal sealed class MainForm : Form
                         "Faqat versiya va o'girilmasin ro'yxatingiz qo'shildi — yozgan matnlaringiz emas.", "Ochiq Alifbo", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
+    // ================= Trey =================
+
     void BuildTray()
     {
         var menu = new ContextMenuStrip();
@@ -309,10 +386,10 @@ internal sealed class MainForm : Form
         menu.Items.Add(toggle);
         menu.Items.Add("Belgilangan matnni o'girish", null, (_, _) => _ = ConvertSelectionAsync());
         menu.Items.Add(new ToolStripSeparator());
-        foreach (var t in Targets)
+        for (int i = 0; i < Targets.Length; i++)
         {
-            var (name, value) = t;
-            menu.Items.Add(name, null, (_, _) => _target.SelectedIndex = Array.FindIndex(Targets, x => x.Value == value));
+            int idx = i;
+            menu.Items.Add(Targets[i].Title, null, (_, _) => _target.SelectedIndex = idx);
         }
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Xato haqida xabar berish", null, (_, _) => CopyReport());
@@ -350,11 +427,14 @@ internal sealed class MainForm : Form
         _tray.Dispose();
     }
 
+    // ================= Sozlamalarni yuklash/saqlash =================
+
     void LoadSettings()
     {
         _loading = true;
         _enabled.Checked = _s.Enabled;
         _target.SelectedIndex = Math.Max(0, Array.FindIndex(Targets, t => t.Value == _s.Target));
+        _typing.Checked = _s.ReplaceWhileTyping;
         _startup.Checked = _s.RunAtStartup;
         _selButtons.Checked = _s.ShowSelectionButtons;
         _keepTutuq.Checked = _s.KeepTutuqAfterO;
@@ -362,6 +442,8 @@ internal sealed class MainForm : Form
         _excluded.Text = string.Join(Environment.NewLine, _s.ExcludedApps);
         _ignoredWords.Text = string.Join(Environment.NewLine, _s.IgnoredWords);
         _loading = false;
+        UpdatePower();
+        UpdateChoices();
     }
 
     void Apply()
@@ -369,6 +451,7 @@ internal sealed class MainForm : Form
         if (_loading) return;
         _s.Enabled = _enabled.Checked;
         _s.Target = Targets[Math.Max(0, _target.SelectedIndex)].Value;
+        _s.ReplaceWhileTyping = _typing.Checked;
         _s.ShowSelectionButtons = _selButtons.Checked;
         _s.KeepTutuqAfterO = _keepTutuq.Checked;
         _s.ConvertHashtags = _hashtags.Checked;
@@ -391,11 +474,11 @@ internal sealed class MainForm : Form
             _loading = true;
             _ignoredWords.Text = string.Join(Environment.NewLine, _s.IgnoredWords);
             _loading = false;
-            _status.Text = $"“{w}” endi o'girilmaydi (Sozlamalar'dan o'chirsa bo'ladi).";
+            _status.Text = $"“{w}” endi o'girilmaydi (Qo'shimcha sozlamalardan o'chirsa bo'ladi).";
             if (!_learnBalloonShown)
             {
                 _learnBalloonShown = true; // sessiyada faqat bir marta
-                _tray.ShowBalloonTip(3000, "Ochiq Alifbo", $"'{w}' eslab qolindi, endi o'girilmaydi. Sozlamalar'dan o'chirsa bo'ladi.", ToolTipIcon.Info);
+                _tray.ShowBalloonTip(3000, "Ochiq Alifbo", $"'{w}' eslab qolindi, endi o'girilmaydi. Qo'shimcha sozlamalardan o'chirsa bo'ladi.", ToolTipIcon.Info);
             }
         });
     }
