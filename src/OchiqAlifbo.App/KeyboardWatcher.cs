@@ -28,6 +28,9 @@ internal sealed class KeyboardWatcher : IDisposable
     /// <summary>Foydalanuvchi almashtirishni Backspace bilan bekor qildi.</summary>
     public event Action<string>? WordRejected;
 
+    /// <summary>Foydalanuvchi biror tugmani bosdi (o'zimiz yuborganlari hisobga kirmaydi).</summary>
+    public event Action? UserKeyDown;
+
     public bool Start()
     {
         _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
@@ -59,6 +62,7 @@ internal sealed class KeyboardWatcher : IDisposable
         int msg = (int)wParam;
         if (msg != WM_KEYDOWN && msg != WM_SYSKEYDOWN) return false;
         if (k.dwExtraInfo == InputSender.Magic) return false; // o'zimiz yuborganmiz
+        UserKeyDown?.Invoke();
 
         int vk = (int)k.vkCode;
         if (vk is InputSender.VK_SHIFT or InputSender.VK_LSHIFT or InputSender.VK_RSHIFT or InputSender.VK_CAPITAL) return false;

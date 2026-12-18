@@ -8,6 +8,8 @@ internal sealed class Settings
     public bool Enabled { get; set; } = true;
     public Script Target { get; set; } = Script.NewLatin;
     public bool ReplaceWhileTyping { get; set; } = true;
+    /// <summary>Sichqoncha bilan matn belgilanganda yonida "Yangi alifbo · Lotin · Kirill" tugmalari chiqadi.</summary>
+    public bool ShowSelectionButtons { get; set; } = true;
     public bool RunAtStartup { get; set; }
     public bool StartMinimized { get; set; }
     public bool KeepTutuqAfterO { get; set; }

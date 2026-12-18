@@ -14,6 +14,9 @@ internal sealed class MainForm : Form
     readonly TextBox _input = new() { Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 11) };
     readonly TextBox _output = new() { Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 11), ReadOnly = true };
     readonly CheckBox _startup = new() { Text = "Windows bilan birga ishga tushsin", AutoSize = true };
+    readonly CheckBox _selButtons = new() { Text = "Matn belgilanganda yonida tugmalar chiqsin (Yangi alifbo · Lotin · Kirill)", AutoSize = true };
+    readonly SelectionPopup _popup = new();
+    SelectionWatcher? _selWatcher;
     readonly CheckBox _keepTutuq = new() { Text = "ö dan keyingi tutuqni saqlash (möʼtabar)", AutoSize = true };
     readonly CheckBox _hashtags = new() { Text = "#heshteglarni ham o'girish", AutoSize = true };
     readonly TextBox _excluded = new() { Multiline = true, Height = 70, Dock = DockStyle.Top, ScrollBars = ScrollBars.Vertical };
@@ -40,6 +43,11 @@ internal sealed class MainForm : Form
         _watcher = new KeyboardWatcher(_s);
         _watcher.WordRejected += RememberWord;
         if (!_watcher.Start()) _status.Text = "Klaviaturani kuzatib bo'lmadi. Dasturni qayta ishga tushiring.";
+
+        _popup.Picked += t => _ = ConvertFromPopupAsync(t);
+        _watcher.UserKeyDown += () => { if (_popup.Visible) _popup.BeginInvoke(_popup.HideNow); };
+        _selWatcher = new SelectionWatcher(_s, _popup);
+        if (!_selWatcher.Start()) _status.Text = "Sichqonchani kuzatib bo'lmadi — belgilash tugmalari ishlamaydi.";
 
         if (startInTray) { WindowState = FormWindowState.Minimized; ShowInTaskbar = false; }
     }
@@ -99,6 +107,12 @@ internal sealed class MainForm : Form
         catch (Exception ex) { _status.Text = "Xato: " + ex.Message; }
     }
 
+    async Task ConvertFromPopupAsync(Script target)
+    {
+        try { await SelectionConverter.ConvertSelectionAsync(target, _s.ToOptions(), selectWordIfEmpty: false); }
+        catch (Exception ex) { _status.Text = "Xato: " + ex.Message; }
+    }
+
     void BuildUi()
     {
         ClientSize = new Size(780, 640);
@@ -134,6 +148,7 @@ internal sealed class MainForm : Form
         tabConv.Controls.Add(btns);
 
         var setFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12), AutoScroll = true };
+        setFlow.Controls.Add(_selButtons);
         setFlow.Controls.Add(_startup);
         setFlow.Controls.Add(_keepTutuq);
         setFlow.Controls.Add(_hashtags);
@@ -164,6 +179,7 @@ internal sealed class MainForm : Form
         _enabled.CheckedChanged += (_, _) => Apply();
         _target.SelectedIndexChanged += (_, _) => { Apply(); DoConvert(); };
         _startup.CheckedChanged += (_, _) => Apply();
+        _selButtons.CheckedChanged += (_, _) => { Apply(); if (!_selButtons.Checked) _popup.HideNow(); };
         _keepTutuq.CheckedChanged += (_, _) => { Apply(); DoConvert(); };
         _hashtags.CheckedChanged += (_, _) => { Apply(); DoConvert(); };
         _excluded.Leave += (_, _) => Apply();
@@ -211,6 +227,7 @@ internal sealed class MainForm : Form
             "•  Istalgan dasturda yozganda avtomatik o'giradi — Telegram, brauzer (Google qidiruvi), Word, Claude va boshqalar. So'z tugashi bilan (probel, tinish belgisi, Enter) yangi alifboga o'tadi: shahar → şahar, o'zbek → özbek.\n" +
             "•  Xato almashsa — darhol Backspace bosing: so'z asliga qaytadi. Bir so'zni ikki marta shunday qaytarsangiz, dastur uni eslab qoladi va keyin hech qachon o'girmaydi (bir martalik Backspace — oddiy xato tuzatish deb hisoblanadi).\n" +
             $"•  Belgilangan matnni o'girish: {_hotkeyName} (hech narsa belgilanmagan bo'lsa — kursordan oldingi so'z). Word/HTML formatlari saqlanadi.\n" +
+            "•  Istalgan dasturda matnni sichqoncha bilan belgilang (yoki so'zni ikki marta bosing) — yonida “Yangi alifbo · Lotin · Kirill” tugmalari chiqadi. Birini bossangiz, belgilangan matn o'sha alifboga o'girilib, o'rniga yoziladi. O'chirish: Sozlamalar.\n" +
             "•  Uch yo'nalish: yangi lotin (ö, ğ, ş, ç), eski lotin (oʻ, gʻ, sh, ch) va kirill.\n" +
             "•  Inglizcha so'z va gaplarga tegmaydi: shop, shopping, check, chat…\n" +
             "•  Havola, e-pochta, @username, #teg, `kod`, iPhone kabi so'zlar o'zgarmaydi. Ruscha matnga tegmaydi.\n" +
@@ -312,6 +329,8 @@ internal sealed class MainForm : Form
         }
         UnregisterHotKey(Handle, HotkeyId);
         _watcher.Dispose();
+        _selWatcher?.Dispose();
+        _popup.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
     }
@@ -322,6 +341,7 @@ internal sealed class MainForm : Form
         _enabled.Checked = _s.Enabled;
         _target.SelectedIndex = Math.Max(0, Array.FindIndex(Targets, t => t.Value == _s.Target));
         _startup.Checked = _s.RunAtStartup;
+        _selButtons.Checked = _s.ShowSelectionButtons;
         _keepTutuq.Checked = _s.KeepTutuqAfterO;
         _hashtags.Checked = _s.ConvertHashtags;
         _excluded.Text = string.Join(Environment.NewLine, _s.ExcludedApps);
@@ -334,6 +354,7 @@ internal sealed class MainForm : Form
         if (_loading) return;
         _s.Enabled = _enabled.Checked;
         _s.Target = Targets[Math.Max(0, _target.SelectedIndex)].Value;
+        _s.ShowSelectionButtons = _selButtons.Checked;
         _s.KeepTutuqAfterO = _keepTutuq.Checked;
         _s.ConvertHashtags = _hashtags.Checked;
         _s.ExcludedApps = _excluded.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).ToList();

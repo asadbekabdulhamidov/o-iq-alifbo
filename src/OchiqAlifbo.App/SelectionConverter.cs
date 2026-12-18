@@ -6,7 +6,7 @@ namespace OchiqAlifbo.App;
 /// <summary>Belgilangan matnni (yoki kursordan oldingi so'zni) almashtiradi. Format (Word) saqlanadi.</summary>
 internal static class SelectionConverter
 {
-    public static async Task ConvertSelectionAsync(Script target, ConvertOptions options)
+    public static async Task ConvertSelectionAsync(Script target, ConvertOptions options, bool selectWordIfEmpty = true)
     {
         // Hotkey'ni bosgan tugmalar qo'yib yuborilishini kutamiz.
         for (int i = 0; i < 30 && InputSender.AnyModifierDown(); i++) await Task.Delay(20);
@@ -17,6 +17,7 @@ internal static class SelectionConverter
         {
             if (!await CopyAsync())
             {
+                if (!selectWordIfEmpty) return;
                 // Belgilangan matn yo'q: kursordan oldingi so'zni belgilaymiz.
                 InputSender.Combo((ushort)InputSender.VK_CONTROL, (ushort)InputSender.VK_SHIFT, (ushort)InputSender.VK_LEFT);
                 await Task.Delay(40);

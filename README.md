@@ -7,6 +7,7 @@ O'zbek alifbosi o'giruvchisi — **ochiq kodli, obunasiz, to'lovsiz** (MIT). Yan
 - **O'zingiz o'rgatasiz**: "Hech qachon o'girilmaydigan so'zlar" ro'yxati (Sozlamalar), "Imkoniyatlar" sahifasida esa bitta so'zni tez qo'shish maydoni.
 - **Inglizcha so'z va gaplarga tegmaydi**: shop, shopping, check, chat…; inglizcha gap (you, the, for… ko'p bo'lsa) butunlay o'zgarishsiz qoladi.
 - **Belgilangan matnni o'girish**: `Ctrl+Shift+Y` (band bo'lsa avtomatik `Ctrl+Alt+Y` yoki `Alt+Shift+Y`; amaldagisi "Imkoniyatlar" sahifasida ko'rinadi). Belgilanmagan bo'lsa, kursordan oldingi so'z. Word/HTML formatlari saqlanadi.
+- **Belgilash tugmalari**: istalgan dasturda matnni sichqoncha bilan belgilang (yoki so'zni ikki marta bosing) — yonida kichik panel chiqadi: **Yangi alifbo · Lotin · Kirill**. Bosilgan alifboga o'girilib, belgilangan matn o'rniga yoziladi. Panel fokusni olmaydi, boshqa joy bosilsa yoki tugma bosilsa yopiladi. Sozlamalarda o'chirsa bo'ladi.
 - **Xato haqida xabar berish**: tugma faqat versiya va o'girilmasin ro'yxatini buferga nusxalaydi — o'zingiz dasturchiga yuborasiz. Hech narsa avtomatik yuborilmaydi.
 - **Uch yo'nalish**: yangi lotin / eski lotin / kirill (kirill → lotinda ruscha matn avtomatik aniqlanib, tegilmaydi).
 - **Aqlli qoidalar**: havola, e-pochta, @username, #teg, \`kod\`, iPhone/camelCase, raqamli so'zlar o'zgarmaydi; `tog'` va `'qo'shtirnoq'` farqlanadi; AQSh→AQŞ, Is'hoq, mo'tabar, rus o'zlashmalari (sirk→цирк, станция↔stansiya) va h.k.
