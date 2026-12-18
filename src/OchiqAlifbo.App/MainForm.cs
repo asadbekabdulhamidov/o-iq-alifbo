@@ -165,7 +165,7 @@ internal sealed class MainForm : Form
         var title = new Label { Text = "Ochiq Alifbo", Font = Theme.F(19f, FontStyle.Bold), AutoSize = true, Location = new Point(88, 16) };
         var subtitle = new Label
         {
-            Text = "Kirill · Lotin · Yangi alifbo — bepul va ochiq kodli", ForeColor = Theme.Muted, AutoSize = true, Location = new Point(91, 54),
+            Text = $"Kirill · Lotin · Yangi alifbo — bepul va ochiq kodli · v{Application.ProductVersion.Split('+')[0]}", ForeColor = Theme.Muted, AutoSize = true, Location = new Point(91, 54),
         };
         _pill.Bounds = new Rectangle(510, 30, 140, 36);
         _power.Bounds = new Rectangle(662, 26, 134, 44);
