@@ -102,4 +102,18 @@ public class FormatTests
         var frag = System.Text.Encoding.UTF8.GetString(bytes, Get("StartFragment"), Get("EndFragment") - Get("StartFragment"));
         Assert.Equal("<b>Şahar</b>", frag);
     }
+
+    [Fact]
+    public void GoogleDocs_Markers_Removed_So_Converted_Text_Is_Pasted()
+    {
+        var docs = "<html><body><!--StartFragment--><meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1a2b3c\"><span style=\"font-size:11pt\">salom shahar</span></b><!--EndFragment--></body></html>";
+        var cf = HtmlClipboard.ConvertClipboardHtml(HtmlClipboard.Build(docs), Script.Cyrillic);
+        Assert.DoesNotContain("docs-internal-guid", cf);
+        Assert.Contains("салом шаҳар", cf);
+        Assert.Contains("style=\"font-weight:normal;\"", cf);
+
+        var sheets = "<google-sheets-html-origin><table><tr><td data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;choy&quot;}\" style=\"x\">choy</td></tr></table></google-sheets-html-origin>";
+        var s = HtmlClipboard.StripAppMarkers(HtmlClipboard.ConvertHtml(sheets, Script.Cyrillic));
+        Assert.Equal("<table><tr><td style=\"x\">чой</td></tr></table>", s);
+    }
 }

@@ -55,7 +55,7 @@ internal static class SelectionConverter
             Clipboard.SetDataObject(outData, true, 5, 50);
             await Task.Delay(30);
             InputSender.Combo((ushort)InputSender.VK_CONTROL, (ushort)'V');
-            await Task.Delay(250); // dastur buferni o'qib olguncha
+            await Task.Delay(500); // dastur (ayniqsa brauzer, Google Docs) buferni o'qib olguncha
 
             if (checkPasted && text.Trim().Length > 0)
             {

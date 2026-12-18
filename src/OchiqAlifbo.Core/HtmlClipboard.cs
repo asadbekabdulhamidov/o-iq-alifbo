@@ -40,8 +40,20 @@ public static partial class HtmlClipboard
         int htmlStart = cfHtml.IndexOf('<');
         if (htmlStart < 0) return cfHtml;
         var body = cfHtml[htmlStart..];
-        return Build(ConvertHtml(body, target, options));
+        var converted = ConvertHtml(body, target, options);
+        if (converted == body) return cfHtml;
+        return Build(StripAppMarkers(converted));
     }
+
+    [GeneratedRegex(@"\s(?:id\s*=\s*""docs-internal-guid-[^""]*""|id\s*=\s*'docs-internal-guid-[^']*'|data-sheets-[\w-]+\s*=\s*(?:""[^""]*""|'[^']*'))|</?google-sheets-html-origin\s*>", RegexOptions.IgnoreCase)]
+    private static partial Regex AppMarkerRegex();
+
+    /// <summary>
+    /// Google Docs/Slides/Sheets o'z HTML'iga belgi qo'yadi (docs-internal-guid, data-sheets-value).
+    /// Shu belgi bo'lsa, qo'yishda bizning o'girilgan matn emas, o'zining ichki nusxasi (asl matn) qo'yiladi.
+    /// Shuning uchun o'girilgan HTML'dan bu belgilar olib tashlanadi.
+    /// </summary>
+    public static string StripAppMarkers(string html) => AppMarkerRegex().Replace(html, "");
 
     /// <summary>HTML'dan CF_HTML sarlavhali satr yasaydi.</summary>
     public static string Build(string html)
